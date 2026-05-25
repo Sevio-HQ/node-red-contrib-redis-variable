@@ -720,6 +720,20 @@ module.exports = function (RED) {
                                 msg.payload = { key: llenKey, length: response };
                                 break;
 
+                            case "lrem":
+                                if (!payload.key) {
+                                    throw new Error("Missing key for LREM operation. Use payload.key");
+                                }
+                                let lremElement = payload.element !== undefined ? payload.element : payload.value;
+                                if (lremElement === undefined) {
+                                    throw new Error("Missing element for LREM operation. Use payload.element or payload.value");
+                                }
+                                let lremCount = payload.count !== undefined ? payload.count : 0;
+                                lremElement = smartSerialize(lremElement);
+                                response = await client.lrem(payload.key, lremCount, lremElement);
+                                msg.payload = { success: true, removed: response, key: payload.key };
+                                break;
+
                             // Hash Operations
                             case "hset":
                                 if (!payload.key) {
@@ -890,4 +904,4 @@ module.exports = function (RED) {
     }
 
     RED.nodes.registerType("redis-variable", RedisVariableNode);
-}; 
+};

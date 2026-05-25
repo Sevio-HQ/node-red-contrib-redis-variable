@@ -54,6 +54,7 @@
                 <option value="rpop">RPOP - Pop from right</option>
                 <option value="llen">LLEN - List length</option>
                 <option value="lrange">LRANGE - Get range</option>
+                <option value="lrem">LREM - Remove elements</option>
             </optgroup>
             <optgroup label="Hash Operations">
                 <option value="hset">HSET - Set hash field</option>
@@ -76,12 +77,12 @@
 
 <script type="text/x-red" data-help-name="redis-variable">
     <p>Redis node for comprehensive operations with universal payload-based configuration.</p>
-    
+
     <h3>Configuration</h3>
     <p>Select or create a Redis configuration that contains your connection settings.</p>
-    
+
     <h3>Operations</h3>
-    
+
     <h4>Basic Operations</h4>
     <ul>
         <li><b>GET</b>: Retrieve value by key</li>
@@ -90,14 +91,14 @@
         <li><b>EXISTS</b>: Check if key(s) exist</li>
         <li><b>MATCH</b>: Find keys by pattern using SCAN</li>
     </ul>
-    
+
     <h4>TTL Operations</h4>
     <ul>
         <li><b>TTL</b>: Get remaining time to live in seconds</li>
         <li><b>EXPIRE</b>: Set expiration time for existing key</li>
         <li><b>PERSIST</b>: Remove expiration from key</li>
     </ul>
-    
+
     <h4>Counter Operations</h4>
     <ul>
         <li><b>INCR</b>: Increment value by 1</li>
@@ -105,7 +106,7 @@
         <li><b>INCRBY</b>: Increment value by N</li>
         <li><b>DECRBY</b>: Decrement value by N</li>
     </ul>
-    
+
     <h4>List Operations</h4>
     <ul>
         <li><b>LPUSH</b>: Add element to beginning of list</li>
@@ -114,8 +115,9 @@
         <li><b>RPOP</b>: Remove and return last element</li>
         <li><b>LLEN</b>: Get list length</li>
         <li><b>LRANGE</b>: Get range of elements</li>
+        <li><b>LREM</b>: Remove occurrences of an element from a list</li>
     </ul>
-    
+
     <h4>Hash Operations</h4>
     <ul>
         <li><b>HSET</b>: Set hash field value</li>
@@ -123,17 +125,17 @@
         <li><b>HGETALL</b>: Get all hash fields</li>
         <li><b>HDEL</b>: Delete hash field(s)</li>
     </ul>
-    
+
     <h4>Pub/Sub Operations</h4>
     <ul>
         <li><b>PUBLISH</b>: Publish message to channel</li>
     </ul>
-    
+
     <h3>Universal Payload Format</h3>
     <p>All parameters are passed via <code>msg.payload</code>. The payload can be a string (for simple operations) or an object with specific properties.</p>
-    
+
     <h3>Examples</h3>
-    
+
     <h4>Basic Operations</h4>
     <pre>// GET - simple format
 {
@@ -199,7 +201,7 @@
 {
   "payload": "session:*"
 }</pre>
-    
+
     <h4>TTL Operations</h4>
     <pre>// Check TTL
 {
@@ -218,7 +220,7 @@
 {
   "payload": "permanent:key"
 }</pre>
-    
+
     <h4>Counter Operations</h4>
     <pre>// Increment by 1
 {
@@ -232,7 +234,7 @@
     "amount": 100
   }
 }</pre>
-    
+
     <h4>List Operations</h4>
     <pre>// Add to list
 {
@@ -254,8 +256,17 @@
 // Pop from list
 {
   "payload": "queue:tasks"
+}
+
+// Remove elements by value (count=0 removes all occurrences)
+{
+  "payload": {
+    "key": "queue:tasks",
+    "element": {"task": "process_order", "id": 123},
+    "count": 0
+  }
 }</pre>
-    
+
     <h4>Hash Operations</h4>
     <pre>// Set single field
 {
@@ -290,7 +301,7 @@
 {
   "payload": "user:123"
 }</pre>
-    
+
     <h4>Pub/Sub Operations</h4>
     <pre>// Publish message
 {
@@ -302,7 +313,7 @@
     }
   }
 }</pre>
-    
+
     <h3>Automatic JSON Handling</h3>
     <p>The node automatically detects and handles JSON data:</p>
     <ul>
@@ -311,7 +322,7 @@
         <li><b>Simple values</b>: Strings, numbers, and other simple types are handled as-is</li>
         <li>Applies to all operations that handle values (GET, SET, lists, hashes, pub/sub)</li>
     </ul>
-    
+
     <h3>Output Examples</h3>
     <ul>
         <li><b>GET</b>: Returns the stored value (auto-parsed if JSON)</li>
@@ -322,7 +333,7 @@
         <li><b>HGETALL</b>: <code>{ name: "John", age: 30, email: "john@example.com" }</code> (auto-parsed)</li>
         <li><b>MATCH</b>: <code>{ pattern: "user:*", keys: ["user:1", "user:2"], count: 2, limit: 50, cursor: "12345", truncated: false }</code></li>
     </ul>
-    
+
     <h4>MATCH Operation Details</h4>
     <p>The MATCH operation supports advanced features for efficient key discovery:</p>
     <ul>
@@ -332,7 +343,7 @@
         <li><b>Skip keys</b>: Use <code>skip</code> parameter to skip the first N matching keys</li>
         <li><b>Performance optimized</b>: Uses Redis SCAN for non-blocking operation on large datasets</li>
     </ul>
-    
+
     <p><b>Response format:</b></p>
     <pre>{
   "pattern": "user:*",
@@ -344,7 +355,7 @@
   "scanned": true,
   "truncated": false        // true if results were limited by count
 }</pre>
-    
+
     <p><b>Pagination example:</b></p>
     <pre>// First request
 {
@@ -365,4 +376,4 @@
 }
 
 // Continue until cursor becomes "0" (end of results)</pre>
-</script> 
+</script>
