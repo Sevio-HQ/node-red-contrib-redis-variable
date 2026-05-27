@@ -305,6 +305,39 @@ module.exports = function (RED) {
 
         // Handle input for other operations
         function handleInput() {
+            const CONNECT_WAIT_MS = 15000;
+            const CONNECT_FAIL_COOLDOWN_MS = 15000; // don't retry for 15s after a failure
+            let connectingPromise = null;
+            let lastConnectFailTime = 0;
+            let lastConnectFailMsg = '';
+
+            // Shared waitForReady: all concurrent callers share one promise/listener set
+            const waitForReady = () => {
+                if (connectingPromise) return connectingPromise;
+                const localClient = client; // capture ref so cleanup survives client = null
+                if (!localClient || localClient.status === 'ready' || localClient.status === 'connect') {
+                    return Promise.resolve();
+                }
+                connectingPromise = new Promise((resolve, reject) => {
+                    const timeout = setTimeout(() => {
+                        connectingPromise = null;
+                        cleanup();
+                        reject(new Error('Connection timeout'));
+                    }, CONNECT_WAIT_MS);
+                    const onReady = () => { clearTimeout(timeout); connectingPromise = null; cleanup(); resolve(); };
+                    const onError = (e) => { clearTimeout(timeout); connectingPromise = null; cleanup(); reject(e); };
+                    const cleanup = () => {
+                        localClient.removeListener('ready', onReady);
+                        localClient.removeListener('connect', onReady);
+                        localClient.removeListener('error', onError);
+                    };
+                    localClient.once('ready', onReady);
+                    localClient.once('connect', onReady);
+                    localClient.once('error', onError);
+                });
+                return connectingPromise;
+            };
+
             node.on('input', async (msg, send, done) => {
                 send = send || function() { node.send.apply(node, arguments) };
                 done = done || function(err) { if(err) node.error(err, msg); };
@@ -346,6 +379,9 @@ module.exports = function (RED) {
                     if (node._lastConnKey && node._lastConnKey !== configKey) {
                         redisConfig.forceDisconnect(node.id);
                         client = null;
+                        connectingPromise = null;
+                        lastConnectFailTime = 0;
+                        lastConnectFailMsg = '';
                     }
                     node._lastConnKey = configKey;
                 } catch (configError) {
@@ -357,6 +393,14 @@ module.exports = function (RED) {
 
                 // Only create client if not already created
                 try {
+                    // Skip connection attempt if we recently failed (cooldown)
+                    if (lastConnectFailTime && (Date.now() - lastConnectFailTime) < CONNECT_FAIL_COOLDOWN_MS) {
+                        msg.payload = { error: `Redis unavailable (cooldown): ${lastConnectFailMsg}`, retryable: true };
+                        node.status({ fill: "red", shape: "ring", text: "unavailable" });
+                        sendAndDone(msg);
+                        return;
+                    }
+
                     if (!client) {
                         client = redisConfig.getClient(msg, node, node.id);
                         if (!client) {
@@ -370,42 +414,32 @@ module.exports = function (RED) {
 
                     // Ensure client is connected before running commands
                     if (client.status !== 'ready' && client.status !== 'connect') {
-                        const CONNECT_WAIT_MS = 15000;
-                        const waitForReady = () => new Promise((resolve, reject) => {
-                            // If connection already established, resolve immediately
-                            if (client.status === 'ready' || client.status === 'connect') {
-                                resolve();
-                                return;
-                            }
-                            const timeout = setTimeout(() => reject(new Error('Connection timeout')), CONNECT_WAIT_MS);
-                            const onReady = () => { clearTimeout(timeout); cleanup(); resolve(); };
-                            const onError = (e) => { clearTimeout(timeout); cleanup(); reject(e); };
-                            const cleanup = () => {
-                                client.removeListener('ready', onReady);
-                                client.removeListener('connect', onReady);
-                                client.removeListener('error', onError);
-                            };
-                            client.once('ready', onReady);
-                            client.once('connect', onReady);
-                            client.once('error', onError);
-                        });
+                        // Kick off the connection if not already in progress; all concurrent
+                        // callers (including the one that initiates it) share waitForReady().
+                        if (client.status !== 'connecting' && typeof client.connect === 'function') {
+                            client.connect().catch(() => {}); // result surfaced via events in waitForReady
+                        }
                         try {
-                            if (client.status === 'connecting') {
-                                // Already connecting: wait for ready, do not call connect() again
-                                await waitForReady();
-                            } else if (typeof client.connect === 'function') {
-                                await client.connect();
-                            }
+                            await waitForReady();
+                            // Successfully connected — clear failure state
+                            lastConnectFailTime = 0;
+                            lastConnectFailMsg = '';
                         } catch (connectErr) {
-                            const msg = connectErr.message || String(connectErr);
-                            if (msg.includes('already connecting') || msg.includes('already connected')) {
-                                // Race: another message triggered connect; wait for ready
-                                await waitForReady();
-                            } else {
+                            const connectErrMsg = connectErr.message || String(connectErr);
+                            // Only the FIRST concurrent failure cleans up and logs the error;
+                            // the rest are silenced to avoid flooding the log.
+                            if (!lastConnectFailTime) {
+                                lastConnectFailTime = Date.now();
+                                lastConnectFailMsg = connectErrMsg;
                                 redisConfig.forceDisconnect(node.id);
                                 client = null;
-                                throw new Error(`Failed to connect: ${msg}`);
+                                connectingPromise = null;
+                                node.error(`Failed to connect: ${connectErrMsg}`, msg);
+                                node.status({ fill: "red", shape: "ring", text: "connection failed" });
                             }
+                            msg.payload = { error: `Failed to connect: ${connectErrMsg}`, retryable: true };
+                            sendAndDone(msg);
+                            return;
                         }
                     }
                 } catch (err) {
