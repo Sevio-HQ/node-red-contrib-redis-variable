@@ -929,7 +929,7 @@ module.exports = function (RED) {
 
             if (redisConfig) {
                 const nodeId = node.block ? node.id : redisConfig.id;
-                redisConfig.disconnect(nodeId);
+                client.disconnect(nodeId);
             }
 
             client = null;
