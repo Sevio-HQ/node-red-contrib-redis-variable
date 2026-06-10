@@ -767,6 +767,15 @@ module.exports = function (RED) {
                                 response = await client.lrem(payload.key, lremCount, lremElement);
                                 msg.payload = { success: true, removed: response, key: payload.key };
                                 break;
+                            case "ltrim":
+                                if (!payload.key) {
+                                    throw new Error("Missing key for LTRIM operation. Use payload.key");
+                                }
+                                let ltrimStart = payload.start || payload.from || 0;
+                                let ltrimStop = payload.stop || payload.to || -1;
+                                response = await client.ltrim(payload.key, ltrimStart, ltrimStop);
+                                msg.payload = { success: true, result: response, key: payload.key };
+                                break;
 
                             // Hash Operations
                             case "hset":
